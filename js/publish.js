@@ -1,0 +1,94 @@
+// Publicação da base para o time (GitHub) e leitura da base publicada.
+// A base tratada (regras da ZSD039, sem nome nem código de cliente) é gravada em data/publicado/zsd039.json
+// pelo GitHub Contents API; o GitHub Pages republica o site sozinho a cada envio (~1 min).
+
+export const PUB_PATH = 'data/publicado/zsd039.json';
+const DEFAULT_REPO = 'project-lab-byte/results';
+const K_TOKEN = 'cx-gh-token';
+
+/** Repositório deste site: deduzido do endereço do GitHub Pages (dono.github.io/repo), senão o padrão. */
+export function repoName() {
+  const m = /^([\w-]+)\.github\.io$/i.exec(location.hostname);
+  const seg = location.pathname.split('/').filter(Boolean)[0];
+  return m && seg ? `${m[1]}/${seg}` : DEFAULT_REPO;
+}
+
+// ---- token: tudo que lê/grava/apaga o token passa por estas três funções (nunca vai para log ou mensagem)
+export const getToken = () => { try { return localStorage.getItem(K_TOKEN) || ''; } catch { return ''; } };
+export const saveToken = (t) => { try { localStorage.setItem(K_TOKEN, t); } catch { /* sem storage */ } };
+export const clearToken = () => { try { localStorage.removeItem(K_TOKEN); } catch { /* sem storage */ } };
+
+const gh = (token) => ({ Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
+
+/** Confere se o token tem escrita no repositório. Devolve { ok, erro }. */
+export async function checkToken(token, repo = repoName()) {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: gh(token), cache: 'no-store' });
+    if (r.status === 401) return { ok: false, erro: 'Token inválido ou expirado.' };
+    if (!r.ok) return { ok: false, erro: 'Token sem permissão para publicar.' };
+    const j = await r.json();
+    if (j.permissions && j.permissions.push === false) return { ok: false, erro: 'Token sem permissão para publicar.' };
+    return { ok: true };
+  } catch {
+    return { ok: false, erro: 'Sem conexão. Tente de novo.' };
+  }
+}
+
+function b64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Grava o JSON publicado (substitui o anterior). */
+export async function publish(token, payload, repo = repoName()) {
+  const api = `https://api.github.com/repos/${repo}/contents/${PUB_PATH}`;
+  const h = gh(token);
+  let sha;
+  const ex = await fetch(api + '?ref=main', { headers: h, cache: 'no-store' });
+  if (ex.ok) sha = (await ex.json()).sha;
+  const r = await fetch(api, {
+    method: 'PUT', headers: h,
+    body: JSON.stringify({ message: `data: nova base ZSD039 (${payload.meta.file || 'upload'})`, content: b64(JSON.stringify(payload)), sha, branch: 'main' }),
+  });
+  if (!r.ok) {
+    throw new Error(r.status === 401 ? 'Token inválido ou expirado.'
+      : r.status === 403 || r.status === 404 ? 'Token sem permissão para publicar.'
+      : r.status === 409 ? 'Outra pessoa publicou ao mesmo tempo. Tente de novo.'
+      : `Falha ao publicar (erro ${r.status}). Tente de novo.`);
+  }
+}
+
+/** Base publicada servida pelo próprio site (sem token). null se ainda não houver. */
+export async function fetchPublished() {
+  try {
+    const r = await fetch(`${PUB_PATH}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.matrix && j.meta ? j : null;
+  } catch { return null; }
+}
+
+/** Horário da extração: EXPORT_AAAAMMDD_HHMMSS.xlsx (padrão do SAP), senão o valor de reserva. */
+export function extractionTime(fileName, fallback) {
+  const m = /(20\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/.exec(fileName || '');
+  if (!m) return fallback;
+  const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+  return Number.isFinite(t) ? t : fallback;
+}
+
+/** Idade -> nível do selo. Verde até 2 h, amarelo até 4 h, vermelho acima (mesma régua do Cockpit Logístico). */
+export const FRESH = { greenH: 2, yellowH: 4 };
+export function freshness(extractedAt, now = Date.now()) {
+  const h = (now - extractedAt) / 3600000;
+  return h <= FRESH.greenH ? 'good' : h <= FRESH.yellowH ? 'warn' : 'bad';
+}
+export function ago(t, now = Date.now()) {
+  const min = Math.max(0, Math.round((now - t) / 60000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `há ${h} h${min % 60 ? ' ' + (min % 60) + ' min' : ''}`;
+  return `há ${Math.floor(h / 24)} dias`;
+}
