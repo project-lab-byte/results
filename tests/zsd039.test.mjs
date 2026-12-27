@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { canalOf, tipoOf, treat, isZsd039, toRecords, COLS } from '../js/zsd039.js';
+import { canalOf, validarOf, origemOf, tipoOf, treat, isZsd039, toRecords, COLS } from '../js/zsd039.js';
 import { dist, summarize } from '../js/metrics.js';
 
 test('canais: 24 e-commerce, 32 e 40 lojas, 19 garantia; 22 segue o centro', () => {
@@ -36,4 +36,25 @@ test('base publicada: colunas conhecidas, sem cliente, DEVT nem B145', () => {
 test('distribuição de prazo acumula o último grupo', () => {
   assert.deepEqual(dist([0, 1, 1, 9], 3), [1, 2, 0, 1]);
   assert.equal(summarize([]).docs, 0);
+});
+
+test('B416 é sempre Garantia; B137 acompanha o canal', () => {
+  for (const cod of ['40', '32', '24', '22', '19']) assert.equal(canalOf(cod, 'B159', 'B416'), 'Garantia');
+  assert.equal(canalOf('40', 'B158', 'B137'), 'Lojas');
+  assert.equal(canalOf('22', 'B124', 'B137'), 'E-commerce');
+  assert.equal(canalOf('19', 'B179', 'B137'), 'Garantia');
+  assert.equal(validarOf('B137', 'Lojas'), null);
+});
+
+test('B149 fora de E-commerce mantém o canal e é sinalizado', () => {
+  assert.equal(canalOf('40', 'B158', 'B149'), 'Lojas');
+  assert.ok(validarOf('B149', 'Lojas'));
+  assert.equal(validarOf('B149', 'E-commerce'), null);
+});
+
+test('origem nacional ou importado só em Lojas', () => {
+  assert.equal(origemOf('Lojas', 'B158'), 'Nacional');
+  assert.equal(origemOf('Lojas', 'B159'), 'Importado');
+  assert.equal(origemOf('Lojas', 'B125'), 'Importado');
+  assert.equal(origemOf('E-commerce', 'B125'), null);
 });

@@ -24,7 +24,17 @@ export const TIPO_DEP = { B110: 'PA', B114: 'PA', B413: 'PA', B149: 'PA', B137: 
 export const O_PROPRIO = 'O PROPRIO';
 export const SEM_TRANSP = 'Não informada';
 
-export const canalOf = (cod, centro) => CANAL_COD[cod] || (cod === '22' ? CANAL_22[centro] : null) || 'Outros';
+/** Depósito que define o canal, seja qual for o código do SAP: B416 = Blue Service. */
+export const CANAL_DEP = { B416: 'Garantia' };
+/** Depósito com canal esperado: fora dele o documento fica no canal do SAP e é sinalizado para validação. */
+export const CANAL_ESPERADO = { B149: 'E-commerce' };
+/** Origem do produto em Lojas, pelo centro emissor (conferida com o comitê de dez/2026). */
+export const ORIGENS = ['Nacional', 'Importado'];
+const ORIGEM_LOJAS = { B158: 'Nacional', B159: 'Importado', B125: 'Importado' };
+
+export const canalOf = (cod, centro, dep) => CANAL_DEP[dep] || CANAL_COD[cod] || (cod === '22' ? CANAL_22[centro] : null) || 'Outros';
+export const validarOf = (dep, canal) => (CANAL_ESPERADO[dep] && CANAL_ESPERADO[dep] !== canal ? `${dep} fora de ${CANAL_ESPERADO[dep]}` : null);
+export const origemOf = (canal, centro) => (canal === 'Lojas' && ORIGEM_LOJAS[centro]) || null;
 export const tipoOf = (dep) => TIPO_DEP[dep] || 'Não classificado';
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -150,7 +160,9 @@ export function toRecords(matrix) {
     o.dRem = emi != null && remessa != null && emi >= remessa ? emi - remessa : null;
     o.dPed = emi != null && criacao != null && emi >= criacao ? emi - criacao : null;
     o.dSep = remessa != null && criacao != null && remessa >= criacao ? remessa - criacao : null;
-    o.canal = canalOf(o.canalCod, o.centro);
+    o.canal = canalOf(o.canalCod, o.centro, o.dep);
+    o.validar = validarOf(o.dep, o.canal);
+    o.origem = origemOf(o.canal, o.centro);
     o.tipo = tipoOf(o.dep);
     o.uf = o.uf || '–';
     o.regiao = UF_REG[o.uf] || '–';

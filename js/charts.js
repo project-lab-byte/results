@@ -100,6 +100,7 @@ export function columnChart(container, opts) {
     el('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, g).textContent = yFormat(t);
   });
   const band = iw / Math.max(1, n);
+  const fitLabels = opts.barLabels && band >= series.reduce((w, s) => w + Math.max(0, ...s.values.map((v) => yFormat(v || 0).length)) * 6 + 4, 0);
   const groupW = Math.min(stacked ? 24 : 24 * series.length + 2 * (series.length - 1), band * 0.7);
   const barW = stacked ? groupW : (groupW - 2 * (series.length - 1)) / series.length;
   const labelEvery = Math.ceil(n / Math.max(1, Math.floor(iw / 46)));
@@ -137,6 +138,14 @@ export function columnChart(container, opts) {
     if (opts.topLabel) {
       const tot = series.reduce((s, se) => s + (se.values[i] || 0), 0);
       if (tot > 0) el('text', { x: cx, y: y(tot) - 6, 'text-anchor': 'middle', class: 'val' }, g).textContent = opts.topLabel(i);
+    }
+    // rótulo por barra (duas séries lado a lado), só quando cabe na faixa
+    if (opts.barLabels && !stacked && fitLabels) {
+      series.forEach((se, k) => {
+        const v = se.values[i] || 0;
+        const x = cx - groupW / 2 + k * (barW + 2) + barW / 2;
+        if (v > 0) el('text', { x: series.length === 2 ? cx + (k ? 2 : -2) : x, y: y(v) - 6, 'text-anchor': series.length === 2 ? (k ? 'start' : 'end') : 'middle', class: 'val' }, g).textContent = yFormat(v);
+      });
     }
     g.appendChild(hit);
     if (opts.tooltip) bindTip(hit, () => opts.tooltip(i));
@@ -293,4 +302,36 @@ export function sparkline(container, values, color = 'var(--series-1)') {
   el('path', { d, fill: 'none', stroke: 'var(--spark)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
   const li = values.length - 1;
   if (values[li] != null) el('circle', { cx: w - 3, cy: h - 4 - ((values[li] - lo) / (hi - lo || 1)) * (h - 8), r: 3, fill: color }, svg);
+}
+
+/**
+ * Rosca com total no centro e legenda com valores ao lado.
+ * opts: { total, label, tooltip(item) }; items: [{label,color,value,display}]
+ */
+export function donutChart(container, items, opts = {}) {
+  container.innerHTML = '<div class="donut"><div class="donut-svg"></div><ul class="donut-leg"></ul></div>';
+  const S = 168, R = 80, r = 54, c = S / 2;
+  const tot = items.reduce((s, d) => s + d.value, 0);
+  const svg = el('svg', { width: S, height: S, viewBox: `0 0 ${S} ${S}`, class: 'chart', role: 'img', 'aria-label': items.map((d) => `${d.label}: ${fmtPct(tot ? d.value / tot : 0)}`).join(', ') }, container.querySelector('.donut-svg'));
+  const leg = container.querySelector('.donut-leg');
+  const pt = (a, rad) => `${(c + rad * Math.sin(a)).toFixed(2)},${(c - rad * Math.cos(a)).toFixed(2)}`;
+  let a0 = 0;
+  items.forEach((d) => {
+    const f = tot ? d.value / tot : 0, a1 = a0 + f * 2 * Math.PI;
+    const tip = () => (opts.tooltip ? opts.tooltip(d, f) : `${d.label}: ${fmtPct(f)}`);
+    if (f > 0) {
+      const big = a1 - a0 > Math.PI ? 1 : 0;
+      const path = f > 0.9999
+        ? `M${c},${c - R}A${R},${R} 0 1 1 ${c},${c + R}A${R},${R} 0 1 1 ${c},${c - R}ZM${c},${c - r}A${r},${r} 0 1 0 ${c},${c + r}A${r},${r} 0 1 0 ${c},${c - r}Z`
+        : `M${pt(a0, R)}A${R},${R} 0 ${big} 1 ${pt(a1, R)}L${pt(a1, r)}A${r},${r} 0 ${big} 0 ${pt(a0, r)}Z`;
+      bindTip(el('path', { d: path, fill: d.color, class: 'mark slice' }, svg), tip);
+    }
+    a0 = a1;
+    const li = document.createElement('li');
+    li.innerHTML = `<i style="background:${d.color}"></i><span>${d.label}</span><b>${fmtPct(f)}</b><em>${d.display ?? fmtInt(d.value)}</em>`;
+    bindTip(li, tip);
+    leg.appendChild(li);
+  });
+  el('text', { x: c, y: c + 2, 'text-anchor': 'middle', class: 'donut-total' }, svg).textContent = opts.total ?? fmtInt(tot);
+  el('text', { x: c, y: c + 20, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = opts.label || '';
 }

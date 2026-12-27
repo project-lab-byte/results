@@ -1,9 +1,9 @@
-import { toRecords, isZsd039, treat, mergeTreated, CANAIS, TIPOS, TIPO_DEP, EXCLUDED_DEPS, EXCLUDED_CLIENT, O_PROPRIO } from './zsd039.js';
+import { toRecords, isZsd039, treat, mergeTreated, CANAIS, TIPOS, ORIGENS, TIPO_DEP, EXCLUDED_DEPS, EXCLUDED_CLIENT, O_PROPRIO } from './zsd039.js';
 import { readXlsx, isZip } from './xlsx.js';
 import { dayStart, addDays, sum, mean, quantile, groupBy, summarize, dist, daysBetween } from './metrics.js';
 import { fetchPublished, publish, checkToken, getToken, saveToken, clearToken, extractionTime, freshness, ago, FRESH } from './publish.js';
 import { requireLogin, logout, displayName } from './auth.js';
-import { columnChart, hbarChart, heatmap, sparkline, fmtInt, fmtPct, fmtNum, fmtCompact, hideTip } from './charts.js';
+import { columnChart, hbarChart, donutChart, heatmap, sparkline, fmtInt, fmtPct, fmtNum, fmtCompact, hideTip } from './charts.js';
 
 // ---------------------------------------------------------------- estado
 const $ = (s, r = document) => r.querySelector(s);
@@ -17,6 +17,7 @@ const state = {
   sel: { canal: null, tipo: null, dep: null, transp: null, uf: null }, // Set ou null (= todos)
   options: {},
   docSearch: '',
+  com: LS('com') || { canal: 'Lojas', tipo: 'PA' }, // recorte da visão Comitê
 };
 
 const C_CANAL = { 'E-commerce': 'var(--series-1)', Lojas: 'var(--series-2)', Garantia: 'var(--series-3)' };
@@ -26,9 +27,10 @@ const colorTipo = (t) => C_TIPO[t] || 'var(--neutral-fill)';
 const REF = 'data de referência: <b>Emissão da NF</b>';
 const VIEWS = {
   overview: ['Visão geral', `Documentos expedidos (ZSD039) · ${REF}`],
+  comite: ['Comitê', `PA e peças por canal, no formato das reuniões de comitê · ${REF}`],
   ecommerce: ['E-commerce', `Canal 24 · ${REF}`],
   lojas: ['Lojas', `Canais 32 e 40 · ${REF}`],
-  garantia: ['Garantia', `Canal 19 · ${REF}`],
+  garantia: ['Garantia', `Canal 19 e depósito B416 (Blue Service) · ${REF}`],
   depositos: ['Depósitos', 'Produto acabado e peças, depósito a depósito'],
   prazos: ['Prazos', 'Do pedido à remessa e da remessa à nota fiscal, em dias corridos'],
   carriers: ['Transportadoras', 'Volume, valor e prazo por transportadora'],
@@ -383,10 +385,12 @@ function render() {
   $('#viewSub').innerHTML = sub;
   $$('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   $$('.view').forEach((s) => (s.hidden = s.id !== 'v-' + v));
-  $('#fCanalWrap').hidden = !!CANAL_VIEW[v];
+  $('#fCanalWrap').hidden = !!CANAL_VIEW[v] || v === 'comite';
+  $('#fTipoWrap').hidden = v === 'comite';
   $('#fTranspWrap').hidden = v === 'transf';
   const box = $('#v-' + v);
   if (v === 'data') return renderData(box);
+  if (v === 'comite') return renderComite(box);
   const F = CANAL_VIEW[v] ? filtered(['canal']).filter((r) => r.canal === CANAL_VIEW[v]) : v === 'transf' ? transfers() : filtered();
   if (!F.length) { box.innerHTML = '<div class="card"><h3>Sem documentos neste recorte</h3><div class="desc">Ajuste o período ou os filtros acima.</div></div>'; return; }
   if (CANAL_VIEW[v]) return renderCanal(box, F, CANAL_VIEW[v]);
@@ -456,7 +460,7 @@ const legendOf = (F, key, order, color) => legend(present(F, key, order).map((k)
 function rankBars(box, rows, { color, onClick, value = 'docs' } = {}) {
   hbarChart(box, rows.map((r) => ({
     label: esc(r.name), raw: r.name, value: r[value], color: color ? color(r.name) : 'var(--series-1)',
-    display: value === 'valor' ? brl(r.valor) : `${fmtInt(r.docs)} · ${fmtPct(r.share)}`,
+    display: value === 'valor' ? brl(r.valor) : value === 'vol' ? fmtInt(r.vol) : `${fmtInt(r.docs)} · ${fmtPct(r.share)}`,
     tooltip: tt(esc(r.name), [['', 'Documentos', fmtInt(r.docs)], ['', '% dos documentos', fmtPct(r.share)], ['', 'Valor', brl(r.valor)], ['', 'Volumes', fmtInt(r.vol)], ['', 'Remessa → NF', dias(r.remAvg)]]),
   })), onClick ? { onClick: (d) => onClick(d.raw) } : {});
 }
@@ -491,8 +495,9 @@ function renderOverview(box, F) {
     <div class="card"><h3>Documentos por canal</h3><div class="desc">Participação no total expedido</div><div class="chart-box" id="o-canal"></div></div>
     <div class="card"><h3>Valor por canal</h3><div class="desc">Soma das notas fiscais</div><div class="chart-box" id="o-valor"></div></div>
   </div>
-  <div class="card mt"><h3>Canais, tipo e depósitos</h3><div class="desc">Cada canal com seus depósitos de produto acabado (PA) e peças</div><div id="o-tab"></div></div>`;
-  kpiSparks(F);
+  <div class="card mt"><h3>Canais, tipo e depósitos</h3><div class="desc">Cada canal com seus depósitos de produto acabado (PA) e peças</div><div id="o-tab"></div></div>
+  ${validarCard(F)}`;
+  kpiSparks(F); validarTable(F, box);
   dailyChart($('#o-day'), F, 'canal', CANAIS, colorCanal);
   const cs = byKey(F, 'canal');
   const open = (c) => { const v = Object.keys(CANAL_VIEW).find((k) => CANAL_VIEW[k] === c); if (v) goto(v); };
@@ -517,9 +522,89 @@ function insights(F, S) {
   if (S.d1 != null) add(S.d1 >= 0.5 ? 'good' : 'info', `${fmtPct(S.d1)} das remessas viram nota até o dia seguinte; 90% saem em até ${fmtNum(S.remP90, 0)} dias.`);
   const slow = depRows(F).filter((d) => d.docs >= 30 && d.remAvg != null).sort((a, b) => b.remAvg - a.remAvg)[0];
   if (slow && slow.remAvg > S.remAvg * 1.2) add('bad', `Maior prazo de faturamento: <b>${esc(slow.dep)}</b> (${esc(slow.canal)}), ${dias(slow.remAvg)} em média após a remessa.`);
+  const val = F.filter((r) => r.validar);
+  if (val.length) add('bad', `<b>${fmtInt(val.length)} ${val.length === 1 ? 'documento' : 'documentos'} a validar</b> com o comercial: ${esc([...new Set(val.map((r) => r.validar))].join('; '))}.`);
   const uf = byKey(F, 'uf');
   if (uf.length > 1) add('info', `<b>${esc(uf[0].name)}</b> é o principal destino, com ${fmtPct(uf[0].share)} dos documentos.`);
   return out.join('');
+}
+
+// ---------------------------------------------------------------- documentos a validar com o comercial
+const validarCard = (rows) => (rows.some((r) => r.validar) ? '<div class="card mt"><h3>A validar com o comercial</h3><div class="desc">Depósito em canal diferente do esperado; o documento segue contado no canal do SAP</div><div class="val-tab"></div></div>' : '');
+function validarTable(rows, box) {
+  const el = $('.val-tab', box);
+  if (el) table(el, 'validar', [
+    { key: 'nf', label: 'NF', html: (r) => `<b>${esc(r.nf)}</b>` }, { key: 'emiAt', label: 'Emissão', fmt: (v) => dt(v) }, { key: 'pedido', label: 'Pedido' },
+    { key: 'validar', label: 'Motivo' }, { key: 'canalCod', label: 'Canal SAP' }, { key: 'canal', label: 'Contado em', html: (r) => canalDot(r.canal) }, { key: 'centro', label: 'Centro' },
+    { key: 'vol', label: 'Vol.', num: true, fmt: fmtInt }, { key: 'valor', label: 'Valor', num: true, fmt: (v) => brl(v, false) },
+  ], rows.filter((r) => r.validar), { sortKey: 'emiAt', limit: 50 });
+}
+
+// ---------------------------------------------------------------- Comitê
+const C_DIA = ['var(--series-3)', 'var(--series-1)', 'var(--series-4)', 'var(--series-2)'];
+const C_VOL = 'var(--series-2)';
+function renderComite(box) {
+  const { canal, tipo } = state.com;
+  const all = filtered(['canal', 'tipo']).filter((r) => r.canal === canal);
+  const F = all.filter((r) => r.tipo === tipo);
+  const S = summarize(F);
+  // mesmo período do mês anterior, só quando a base carregada o cobre
+  const back = (t) => { const d = new Date(t), last = new Date(d.getFullYear(), d.getMonth(), 0).getDate(); return new Date(d.getFullYear(), d.getMonth() - 1, Math.min(d.getDate(), last)).getTime(); };
+  const p0 = back(state.from), p1 = back(state.to);
+  const covered = state.from > p1 && state.all.some((r) => r.emiDay != null && r.emiDay <= p0);
+  const P = covered ? summarize(state.all.filter((r) => !r.transf && r.canal === canal && r.tipo === tipo && r.emiDay >= p0 && r.emiDay <= p1 && ['dep', 'transp', 'uf'].every((k) => !state.sel[k] || state.sel[k].has(r[k])))) : null;
+  const vs = (k, alt) => { if (!P || !P[k]) return alt; const g = S[k] / P[k] - 1; return `${g >= 0 ? '+' : '−'}${fmtPct(Math.abs(g))} vs ${d2(p0)} a ${d2(p1)}`; };
+  const seg = (key, items, cur) => `<div class="seg" role="group" data-seg="${key}">${items.map((c) => `<button class="${c === cur ? 'on' : ''}" aria-pressed="${c === cur}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  const head = `<div class="com-bar">${seg('canal', CANAIS, canal)}${seg('tipo', TIPOS, tipo)}${chips(F)}</div>`;
+  const wire = () => $$('[data-seg] button', box).forEach((b) => (b.onclick = () => { state.com = { ...state.com, [b.parentNode.dataset.seg]: b.dataset.v }; LS('com', state.com); render(); }));
+  if (!F.length) { box.innerHTML = `${head}<div class="card"><h3>Sem ${tipo === 'PA' ? 'PA' : 'peças'} em ${esc(canal)}</h3><div class="desc">Nenhum documento no período e filtros atuais.</div></div>`; wire(); return; }
+  const lojas = canal === 'Lojas', by = lojas ? 'origem' : 'centro';
+  const origLbl = lojas ? 'Nacional × importado' : 'Centro emissor';
+  const fil = F.filter((r) => r.filial), cli = F.filter((r) => !r.filial);
+  const nome = tipo === 'PA' ? 'produto acabado' : 'peças';
+  box.innerHTML = `${head}
+  <div class="grid g-2k">
+    ${kpi('k-docs', 'Documentos', fmtInt(S.docs), vs('docs', `${fmtInt(S.docsDay)} por dia com emissão`), 'Notas fiscais emitidas no período.')}
+    ${kpi('k-vol', 'Volumes', fmtInt(S.vol), vs('vol', `${fmtNum(S.volDoc, 2)} por documento`), 'Soma dos volumes das notas.')}
+    ${kpi('k-valor', 'Valor expedido', brl(S.valor), vs('valor', `ticket ${brl(S.ticket, false)}`), 'Soma do valor das notas fiscais.')}
+    ${kpi('k-part', `${esc(tipo)} no canal`, fmtPct(share(S.docs, all.length)), `dos documentos de ${esc(canal)}`, 'Documentos deste tipo ÷ documentos do canal.')}
+  </div>
+  <div class="grid g-3">
+    <div class="card"><h3>Remessa → NF</h3><div class="desc">Documentos por dia corrido</div><div id="m-dia"></div></div>
+    <div class="card"><h3>${origLbl}: documentos</h3><div class="desc">Participação nas notas</div><div id="m-odoc"></div></div>
+    <div class="card"><h3>${origLbl}: volumes</h3><div class="desc">Participação nos volumes</div><div id="m-ovol"></div></div>
+  </div>
+  <div class="card mt"><div class="card-head"><div><h3>Documentos × volumes por dia</h3><div class="desc">Dias com emissão, ${nome}</div></div>${legend([['var(--series-1)', 'Documentos'], [C_VOL, 'Volumes']])}</div><div class="chart-box" id="m-day"></div></div>
+  <div class="grid g3 mt">
+    <div class="card"><h3>Transportadoras</h3><div class="desc">10 maiores em volumes</div><div class="chart-box" id="m-carr"></div></div>
+    <div class="card"><h3>3 maiores cidades</h3><div class="desc">${fil.length ? 'Clientes, em volumes' : 'Em volumes'}</div>${podium(cli)}
+    ${fil.length ? `<h3 class="mt">3 maiores filiais</h3><div class="desc">Filiais próprias, em volumes</div>${podium(fil)}` : ''}</div>
+  </div>
+  ${validarCard(F)}`;
+  wire(); kpiSparks(F); validarTable(F, box);
+  const D = dist(S.dRem, 3);
+  donutChart($('#m-dia'), D.map((v, i) => ({ label: i === 3 ? 'D+3 ou mais' : `D+${i}`, color: C_DIA[i], value: v })), { label: 'documentos', tooltip: (d, f) => tt(d.label, [['', 'Documentos', fmtInt(d.value)], ['', '% do total', fmtPct(f)]]) });
+  const names = lojas ? [...ORIGENS, null] : byKey(F, 'centro').map((r) => r.name);
+  const pal = ['var(--series-1)', 'var(--series-4)', 'var(--series-3)', 'var(--series-7)', 'var(--series-2)'];
+  const parts = names.map((n, i) => ({ n: n ?? 'Outros centros', g: F.filter((r) => r[by] === n), color: n == null ? 'var(--neutral-fill)' : pal[i] || 'var(--neutral-fill)' })).filter((x) => x.g.length);
+  const donut = (id, f, label) => donutChart($(id), parts.map((x) => ({ label: esc(x.n), color: x.color, value: f(x.g) })), { label, tooltip: (d, p) => tt(d.label, [['', label === 'volumes' ? 'Volumes' : 'Documentos', fmtInt(d.value)], ['', '% do total', fmtPct(p)]]) });
+  donut('#m-odoc', (g) => g.length, 'documentos');
+  donut('#m-ovol', (g) => sum(g.map((r) => r.vol)), 'volumes');
+  const g = groupBy(F, 'emiDay'), days = daysBetween(state.from, state.to).filter((d) => g.has(d));
+  const vols = days.map((d) => sum(g.get(d).map((r) => r.vol)));
+  columnChart($('#m-day'), {
+    categories: days.map(d2), stacked: false, barLabels: true, height: 290,
+    series: [{ key: 'd', color: 'var(--series-1)', values: days.map((d) => g.get(d).length) }, { key: 'v', color: C_VOL, values: vols }],
+    xLabel: (i) => d2(days[i]), xLabel2: (i) => WD[new Date(days[i]).getDay()],
+    tooltip: (i) => tt(`${WD[new Date(days[i]).getDay()]}, ${d3(days[i])}`, [['var(--series-1)', 'Documentos', fmtInt(g.get(days[i]).length)], [C_VOL, 'Volumes', fmtInt(vols[i])], ['', 'Valor', brl(sum(g.get(days[i]).map((r) => r.valor)))]]),
+    onClick: (i) => pickDay(days[i]),
+  });
+  rankBars($('#m-carr'), byKey(F, 'transp').sort((a, b) => b.vol - a.vol).slice(0, 10), { value: 'vol', onClick: (v) => setFilterOnly('transp', v) });
+}
+/** Três maiores cidades de destino em volumes. */
+function podium(rows) {
+  const top = [...groupBy(rows, (r) => `${r.cidade || '–'} / ${r.uf}`)].map(([name, g]) => ({ name, ...summarize(g) })).sort((a, b) => b.vol - a.vol || b.docs - a.docs).slice(0, 3);
+  return top.length ? `<ol class="podium">${top.map((r, i) => `<li><span class="pos">${i + 1}</span><div><b>${esc(r.name)}</b><div class="note">${fmtInt(r.docs)} docs · ${brl(r.valor)}</div></div><span class="q">${fmtInt(r.vol)}</span></li>`).join('')}</ol>` : '<div class="note">Sem movimento no recorte</div>';
 }
 
 // ---------------------------------------------------------------- E-commerce, Lojas e Garantia
@@ -546,8 +631,9 @@ function renderCanal(box, F, canal) {
     <div class="card"><h3>Centros</h3><div class="desc">Centro emissor da nota</div><div id="c-centro"></div></div>
     <div class="card"><h3>Remessa → NF</h3><div class="desc">Dias corridos, % dos documentos</div><div class="chart-box" id="c-dist"></div></div>
   </div>
-  ${canal === 'Lojas' ? '<div class="card mt"><h3>Canais 32 e 40</h3><div class="desc">Abertura dos dois códigos que formam Lojas</div><div id="c-cod"></div></div>' : ''}`;
-  kpiSparks(F);
+  ${canal === 'Lojas' ? '<div class="card mt"><h3>Canais 32 e 40</h3><div class="desc">Abertura dos dois códigos que formam Lojas</div><div id="c-cod"></div></div>' : ''}
+  ${validarCard(F)}`;
+  kpiSparks(F); validarTable(F, box);
   dailyChart($('#c-day', box), F, 'tipo', TIPOS, colorTipo);
   table($('#c-dep', box), 'dep-' + canal, [
     { key: 'dep', label: 'Depósito', html: (r) => `<b>${esc(r.dep)}</b>` },
@@ -776,6 +862,11 @@ function renderData(box) {
     <dl class="def">
       <dt>Documento</dt><dd>Cada linha da ZSD039: uma nota fiscal emitida. A transação traz só o que já foi faturado; pedidos pendentes não aparecem aqui.</dd>
       <dt>Canais</dt><dd>E-commerce = 24 · Lojas = 32 e 40 · Garantia = 19. O canal 22 segue o centro: B123, B124 e B125 em E-commerce; B158 e B159 em Lojas; B179 e B180 em Garantia.</dd>
+      <dt>Depósito B416</dt><dd>Blue Service: sempre Garantia, qualquer que seja o canal no SAP.</dd>
+      <dt>Depósito B137</dt><dd>Sem canal fixo: acompanha o canal do documento.</dd>
+      <dt>Depósito B149</dt><dd>Esperado em E-commerce. Fora dele, o documento fica no canal do SAP e entra em "A validar com o comercial".</dd>
+      <dt>Nacional × importado</dt><dd>Só em Lojas, pelo centro emissor: B158 nacional; B159 e B125 importado.</dd>
+      <dt>Comitê</dt><dd>Mesmas exclusões do painel. A apresentação do comitê inclui o cliente B125 e as notas do O PROPRIO, por isso pode mostrar alguns documentos a mais.</dd>
       <dt>Produto acabado (PA)</dt><dd>${deps('PA')}</dd>
       <dt>Peças</dt><dd>${deps('Peças')}</dd>
       ${nc.length ? `<dt>Não classificados</dt><dd>${esc(nc.join(', '))}</dd>` : ''}
@@ -787,6 +878,8 @@ function renderData(box) {
       <dt>P90</dt><dd>90% dos documentos ficam nesse prazo ou abaixo dele.</dd>
       <dt>Privacidade</dt><dd>Nome e código do cliente são descartados na leitura do arquivo.</dd>
     </dl></div>`;
+  box.insertAdjacentHTML('beforeend', validarCard(state.all));
+  validarTable(state.all, box);
   bindDrop($('#drop2'));
   if ($('#dPub')) $('#dPub').onclick = () => openPublish(false);
 }
