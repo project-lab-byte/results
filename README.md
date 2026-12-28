@@ -8,9 +8,9 @@ Indicadores de expedição e faturamento a partir da transação **ZSD039** do S
 |---|---|
 | E-commerce | canal 24 |
 | Lojas | canais 32 e 40 |
-| Garantia | canal 19 e depósito B416 (Blue Service), em qualquer canal |
+| Garantia | canal 19; centros B179 e B180 e depósito B416 (Blue Service), em qualquer canal do SAP |
 | B137 | acompanha o canal do documento |
-| B149 | esperado em E-commerce; fora dele, segue o canal do SAP e é sinalizado para validação com o comercial |
+| B149 | sempre E-commerce, em qualquer canal do SAP |
 | Origem (Lojas) | centro B158 = nacional; B159 e B125 = importado |
 | Fora da análise | depósitos DEVT e B145, cliente B125 |
 | Transferências | transportadora O PROPRIO, somente na view própria |

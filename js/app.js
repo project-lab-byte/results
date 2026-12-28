@@ -30,7 +30,7 @@ const VIEWS = {
   comite: ['Comitê', `PA e peças por canal, no formato das reuniões de comitê · ${REF}`],
   ecommerce: ['E-commerce', `Canal 24 · ${REF}`],
   lojas: ['Lojas', `Canais 32 e 40 · ${REF}`],
-  garantia: ['Garantia', `Canal 19 e depósito B416 (Blue Service) · ${REF}`],
+  garantia: ['Garantia', `Canal 19, centros B179 e B180 e depósito B416 (Blue Service) · ${REF}`],
   depositos: ['Depósitos', 'Produto acabado e peças, depósito a depósito'],
   prazos: ['Prazos', 'Do pedido à remessa e da remessa à nota fiscal, em dias corridos'],
   carriers: ['Transportadoras', 'Volume, valor e prazo por transportadora'],
@@ -510,9 +510,8 @@ function renderOverview(box, F) {
     <div class="card"><h3>Remessa → NF</h3><div class="desc">Documentos por dia corrido</div><div id="o-dia"></div></div>
   </div>
   <div class="card mt"><h3>SLA por canal</h3><div class="desc">Dias corridos, NF emitidas de ${d3(state.from)} a ${d3(state.to)}</div><div id="o-sla"></div></div>
-  <div class="card mt"><h3>Canais, tipo e depósitos</h3><div class="desc">Cada canal com seus depósitos de produto acabado (PA) e peças</div><div id="o-tab"></div></div>
-  ${validarCard(F)}`;
-  kpiSparks(F); validarTable(F, box);
+  <div class="card mt"><h3>Canais, tipo e depósitos</h3><div class="desc">Cada canal com seus depósitos de produto acabado (PA) e peças</div><div id="o-tab"></div></div>`;
+  kpiSparks(F);
   dailyChart($('#o-day'), F, 'canal', CANAIS, colorCanal);
   const cs = byKey(F, 'canal');
   const open = (c) => { const v = Object.keys(CANAL_VIEW).find((k) => CANAL_VIEW[k] === c); if (v) goto(v); };
@@ -540,22 +539,9 @@ function insights(F, S) {
   if (S.d1 != null) add(S.d1 >= 0.5 ? 'good' : 'info', `${fmtPct(S.d1)} das remessas viram nota até o dia seguinte; 90% saem em até ${fmtNum(S.remP90, 0)} dias.`);
   const slow = depRows(F).filter((d) => d.docs >= 30 && d.remAvg != null).sort((a, b) => b.remAvg - a.remAvg)[0];
   if (slow && slow.remAvg > S.remAvg * 1.2) add('bad', `Maior prazo de faturamento: <b>${esc(slow.dep)}</b> (${esc(slow.canal)}), ${dias(slow.remAvg)} em média após a remessa.`);
-  const val = F.filter((r) => r.validar);
-  if (val.length) add('bad', `<b>${fmtInt(val.length)} ${val.length === 1 ? 'documento' : 'documentos'} a validar</b> com o comercial: ${esc([...new Set(val.map((r) => r.validar))].join('; '))}.`);
   const uf = byKey(F, 'uf');
   if (uf.length > 1) add('info', `<b>${esc(uf[0].name)}</b> é o principal destino, com ${fmtPct(uf[0].share)} dos documentos.`);
   return out.join('');
-}
-
-// ---------------------------------------------------------------- documentos a validar com o comercial
-const validarCard = (rows) => (rows.some((r) => r.validar) ? '<div class="card mt"><h3>A validar com o comercial</h3><div class="desc">Depósito em canal diferente do esperado; o documento segue contado no canal do SAP</div><div class="val-tab"></div></div>' : '');
-function validarTable(rows, box) {
-  const el = $('.val-tab', box);
-  if (el) table(el, 'validar', [
-    { key: 'nf', label: 'NF', html: (r) => `<b>${esc(r.nf)}</b>` }, { key: 'emiAt', label: 'Emissão', fmt: (v) => dt(v) }, { key: 'pedido', label: 'Pedido' },
-    { key: 'validar', label: 'Motivo' }, { key: 'canalCod', label: 'Canal SAP' }, { key: 'canal', label: 'Contado em', html: (r) => canalDot(r.canal) }, { key: 'centro', label: 'Centro' },
-    { key: 'vol', label: 'Vol.', num: true, fmt: fmtInt }, { key: 'valor', label: 'Valor', num: true, fmt: (v) => brl(v, false) },
-  ], rows.filter((r) => r.validar), { sortKey: 'emiAt', limit: 50 });
 }
 
 // ---------------------------------------------------------------- Comitê
@@ -597,9 +583,8 @@ function renderComite(box) {
     <div class="card"><h3>Transportadoras</h3><div class="desc">10 maiores em volumes</div><div class="chart-box" id="m-carr"></div></div>
     <div class="card"><h3>3 maiores cidades</h3><div class="desc">${fil.length ? 'Clientes, em volumes' : 'Em volumes'}</div>${podium(cli)}
     ${fil.length ? `<h3 class="mt">3 maiores filiais</h3><div class="desc">Filiais próprias, em volumes</div>${podium(fil)}` : ''}</div>
-  </div>
-  ${validarCard(F)}`;
-  wire(); kpiSparks(F); validarTable(F, box);
+  </div>`;
+  wire(); kpiSparks(F);
   diaDonut($('#m-dia', box), S);
   const names = lojas ? [...ORIGENS, null] : byKey(F, 'centro').map((r) => r.name);
   const pal = ['var(--series-1)', 'var(--series-4)', 'var(--series-3)', 'var(--series-7)', 'var(--series-2)'];
@@ -648,9 +633,8 @@ function renderCanal(box, F, canal) {
     <div class="card"><h3>Centros</h3><div class="desc">Centro emissor da nota</div><div id="c-centro"></div></div>
     <div class="card"><h3>Remessa → NF</h3><div class="desc">Documentos por dia corrido</div><div id="c-dist"></div></div>
   </div>
-  ${canal === 'Lojas' ? '<div class="card mt"><h3>Canais 32 e 40</h3><div class="desc">Abertura dos dois códigos que formam Lojas</div><div id="c-cod"></div></div>' : ''}
-  ${validarCard(F)}`;
-  kpiSparks(F); validarTable(F, box);
+  ${canal === 'Lojas' ? '<div class="card mt"><h3>Canais 32 e 40</h3><div class="desc">Abertura dos dois códigos que formam Lojas</div><div id="c-cod"></div></div>' : ''}`;
+  kpiSparks(F);
   dailyChart($('#c-day', box), F, 'tipo', TIPOS, colorTipo);
   table($('#c-dep', box), 'dep-' + canal, [
     { key: 'dep', label: 'Depósito', html: (r) => `<b>${esc(r.dep)}</b>` },
@@ -889,10 +873,11 @@ function renderData(box) {
   <div class="card mt"><h3>Definições</h3><div class="desc">Regras aplicadas em todo o painel</div>
     <dl class="def">
       <dt>Documento</dt><dd>Cada linha da ZSD039: uma nota fiscal emitida. A transação traz só o que já foi faturado; pedidos pendentes não aparecem aqui.</dd>
-      <dt>Canais</dt><dd>E-commerce = 24 · Lojas = 32 e 40 · Garantia = 19. O canal 22 segue o centro: B123, B124 e B125 em E-commerce; B158 e B159 em Lojas; B179 e B180 em Garantia.</dd>
+      <dt>Canais</dt><dd>E-commerce = 24 · Lojas = 32 e 40 · Garantia = 19. O canal 22 segue o centro: B123, B124 e B125 em E-commerce; B158 e B159 em Lojas.</dd>
+      <dt>Centros B179 e B180</dt><dd>Sempre Garantia, qualquer que seja o canal no SAP.</dd>
       <dt>Depósito B416</dt><dd>Blue Service: sempre Garantia, qualquer que seja o canal no SAP.</dd>
       <dt>Depósito B137</dt><dd>Sem canal fixo: acompanha o canal do documento.</dd>
-      <dt>Depósito B149</dt><dd>Esperado em E-commerce. Fora dele, o documento fica no canal do SAP e entra em "A validar com o comercial".</dd>
+      <dt>Depósito B149</dt><dd>Sempre E-commerce, qualquer que seja o canal no SAP.</dd>
       <dt>Nacional × importado</dt><dd>Só em Lojas, pelo centro emissor: B158 nacional; B159 e B125 importado.</dd>
       <dt>Comitê</dt><dd>Mesmas exclusões do painel. A apresentação do comitê inclui o cliente B125 e as notas do O PROPRIO, por isso pode mostrar alguns documentos a mais.</dd>
       <dt>Produto acabado (PA)</dt><dd>${deps('PA')}</dd>
@@ -906,8 +891,6 @@ function renderData(box) {
       <dt>P90</dt><dd>90% dos documentos ficam nesse prazo ou abaixo dele.</dd>
       <dt>Privacidade</dt><dd>Nome e código do cliente são descartados na leitura do arquivo.</dd>
     </dl></div>`;
-  box.insertAdjacentHTML('beforeend', validarCard(state.all));
-  validarTable(state.all, box);
   bindDrop($('#drop2'));
   if ($('#dPub')) $('#dPub').onclick = () => openPublish(false);
 }

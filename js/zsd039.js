@@ -18,22 +18,21 @@ export const EXCLUDED_CLIENT = 'B125'; // Springer Carrier LTDA
 export const CANAIS = ['E-commerce', 'Lojas', 'Garantia'];
 export const CANAL_COD = { 24: 'E-commerce', 40: 'Lojas', 32: 'Lojas', 19: 'Garantia' };
 /** Canal 22 não tem canal próprio: acompanha o centro (mesma regra do Cockpit Logístico). */
-const CANAL_22 = { B123: 'E-commerce', B124: 'E-commerce', B125: 'E-commerce', B158: 'Lojas', B159: 'Lojas', B179: 'Garantia', B180: 'Garantia' };
+const CANAL_22 = { B123: 'E-commerce', B124: 'E-commerce', B125: 'E-commerce', B158: 'Lojas', B159: 'Lojas' };
 export const TIPOS = ['PA', 'Peças'];
 export const TIPO_DEP = { B110: 'PA', B114: 'PA', B413: 'PA', B149: 'PA', B137: 'PA', B130: 'Peças', B412: 'Peças', B416: 'Peças' };
 export const O_PROPRIO = 'O PROPRIO';
 export const SEM_TRANSP = 'Não informada';
 
-/** Depósito que define o canal, seja qual for o código do SAP: B416 = Blue Service. */
-export const CANAL_DEP = { B416: 'Garantia' };
-/** Depósito com canal esperado: fora dele o documento fica no canal do SAP e é sinalizado para validação. */
-export const CANAL_ESPERADO = { B149: 'E-commerce' };
+/** Depósito que define o canal, seja qual for o código do SAP: B416 = Blue Service. Vale antes do centro. */
+export const CANAL_DEP = { B416: 'Garantia', B149: 'E-commerce' };
+/** Centro que define o canal, seja qual for o código do SAP. */
+export const CANAL_CENTRO = { B179: 'Garantia', B180: 'Garantia' };
 /** Origem do produto em Lojas, pelo centro emissor (conferida com o comitê de dez/2026). */
 export const ORIGENS = ['Nacional', 'Importado'];
 const ORIGEM_LOJAS = { B158: 'Nacional', B159: 'Importado', B125: 'Importado' };
 
-export const canalOf = (cod, centro, dep) => CANAL_DEP[dep] || CANAL_COD[cod] || (cod === '22' ? CANAL_22[centro] : null) || 'Outros';
-export const validarOf = (dep, canal) => (CANAL_ESPERADO[dep] && CANAL_ESPERADO[dep] !== canal ? `${dep} fora de ${CANAL_ESPERADO[dep]}` : null);
+export const canalOf = (cod, centro, dep) => CANAL_DEP[dep] || CANAL_CENTRO[centro] || CANAL_COD[cod] || (cod === '22' ? CANAL_22[centro] : null) || 'Outros';
 export const origemOf = (canal, centro) => (canal === 'Lojas' && ORIGEM_LOJAS[centro]) || null;
 export const tipoOf = (dep) => TIPO_DEP[dep] || 'Não classificado';
 
@@ -161,7 +160,6 @@ export function toRecords(matrix) {
     o.dPed = emi != null && criacao != null && emi >= criacao ? emi - criacao : null;
     o.dSep = remessa != null && criacao != null && remessa >= criacao ? remessa - criacao : null;
     o.canal = canalOf(o.canalCod, o.centro, o.dep);
-    o.validar = validarOf(o.dep, o.canal);
     o.origem = origemOf(o.canal, o.centro);
     o.tipo = tipoOf(o.dep);
     o.uf = o.uf || '–';

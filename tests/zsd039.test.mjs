@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { canalOf, validarOf, origemOf, tipoOf, treat, isZsd039, toRecords, COLS } from '../js/zsd039.js';
+import { canalOf, origemOf, tipoOf, treat, isZsd039, toRecords, COLS } from '../js/zsd039.js';
 import { dist, summarize } from '../js/metrics.js';
 
 test('canais: 24 e-commerce, 32 e 40 lojas, 19 garantia; 22 segue o centro', () => {
@@ -43,13 +43,15 @@ test('B416 é sempre Garantia; B137 acompanha o canal', () => {
   assert.equal(canalOf('40', 'B158', 'B137'), 'Lojas');
   assert.equal(canalOf('22', 'B124', 'B137'), 'E-commerce');
   assert.equal(canalOf('19', 'B179', 'B137'), 'Garantia');
-  assert.equal(validarOf('B137', 'Lojas'), null);
 });
 
-test('B149 fora de E-commerce mantém o canal e é sinalizado', () => {
-  assert.equal(canalOf('40', 'B158', 'B149'), 'Lojas');
-  assert.ok(validarOf('B149', 'Lojas'));
-  assert.equal(validarOf('B149', 'E-commerce'), null);
+test('B149 é sempre E-commerce', () => {
+  for (const cod of ['40', '32', '24', '22', '19']) assert.equal(canalOf(cod, 'B158', 'B149'), 'E-commerce');
+});
+
+test('centros B179 e B180 são sempre Garantia', () => {
+  for (const centro of ['B179', 'B180']) for (const cod of ['40', '32', '24', '22', '19']) assert.equal(canalOf(cod, centro, 'B413'), 'Garantia');
+  assert.equal(canalOf('40', 'B158', 'B413'), 'Lojas');
 });
 
 test('origem nacional ou importado só em Lojas', () => {
