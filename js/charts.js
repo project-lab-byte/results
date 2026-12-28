@@ -324,11 +324,13 @@ export function donutChart(container, items, opts = {}) {
       const path = f > 0.9999
         ? `M${c},${c - R}A${R},${R} 0 1 1 ${c},${c + R}A${R},${R} 0 1 1 ${c},${c - R}ZM${c},${c - r}A${r},${r} 0 1 0 ${c},${c + r}A${r},${r} 0 1 0 ${c},${c - r}Z`
         : `M${pt(a0, R)}A${R},${R} 0 ${big} 1 ${pt(a1, R)}L${pt(a1, r)}A${r},${r} 0 ${big} 0 ${pt(a0, r)}Z`;
-      bindTip(el('path', { d: path, fill: d.color, class: 'mark slice' }, svg), tip);
+      const slice = el('path', { d: path, fill: d.color, class: 'mark slice' }, svg);
+      bindTip(slice, tip);
+      if (opts.onClick) { slice.style.cursor = 'pointer'; slice.addEventListener('click', () => { hideTip(); opts.onClick(d); }); }
     }
     a0 = a1;
     const li = document.createElement('li');
-    li.innerHTML = `<i style="background:${d.color}"></i><span>${d.label}</span><b>${fmtPct(f)}</b><em>${d.display ?? fmtInt(d.value)}</em>`;
+    li.innerHTML = `<i style="background:${d.color}"></i><span>${d.label}</span><b>${fmtPct(f)}</b><em>${String(d.display ?? fmtInt(d.value)).replace(/^R\$\s/, '')}</em>`;
     bindTip(li, tip);
     leg.appendChild(li);
   });

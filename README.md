@@ -30,3 +30,5 @@ Os `.xlsx` originais não vão para o repositório. A base publicada não traz c
 ## Rodar localmente
 
 `npm start` abre em http://localhost:5174 e `npm test` roda os testes (Node 18+).
+
+Ao alterar `js/`, `css/` ou `index.html`, rode `npm run version:stamp` antes do commit: ele carimba a versão nos arquivos, e quem está com o painel aberto recebe o aviso para recarregar.

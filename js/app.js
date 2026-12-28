@@ -166,7 +166,20 @@ function hideBanner() { $('#banner').hidden = true; }
 
 /** Procura base nova publicada por outra pessoa (sem token). */
 let lastSeenPub = 0;
+const CODE = document.querySelector('meta[name="cx-version"]')?.content;
+/** Há uma versão mais nova do painel no ar? (código, não base) */
+async function newCode() {
+  try {
+    const r = await fetch('index.html', { cache: 'no-store' });
+    const v = r.ok && (await r.text()).match(/name="cx-version" content="([^"]+)"/)?.[1];
+    return !!(CODE && v && v !== CODE);
+  } catch { return false; }
+}
 async function checkForUpdate(manual = false) {
+  if (await newCode()) {
+    showBanner('info', '<b>Nova versão do painel disponível</b> — recarregue para ver as mudanças.', { label: 'Recarregar', fn: () => location.reload() });
+    return;
+  }
   const pub = await fetchPublished();
   const cur = state.source?.publishedAt || 0;
   if (!pub) { if (manual) toast('Nenhuma base publicada ainda.'); return; }
@@ -491,18 +504,23 @@ function renderOverview(box, F) {
     <div class="card"><div class="card-head"><div><h3>Expedição por dia</h3><div class="desc">Documentos por canal</div></div>${legendOf(F, 'canal', CANAIS, colorCanal)}</div><div class="chart-box" id="o-day"></div></div>
     <div class="card"><h3>Leitura automática</h3><div class="desc">Destaques do recorte</div><div id="o-ins">${insights(F, S)}</div></div>
   </div>
-  <div class="grid g2 mt">
-    <div class="card"><h3>Documentos por canal</h3><div class="desc">Participação no total expedido</div><div class="chart-box" id="o-canal"></div></div>
-    <div class="card"><h3>Valor por canal</h3><div class="desc">Soma das notas fiscais</div><div class="chart-box" id="o-valor"></div></div>
+  <div class="grid g-3 mt">
+    <div class="card"><h3>Documentos por canal</h3><div class="desc">Participação nas notas</div><div id="o-canal"></div></div>
+    <div class="card"><h3>Valor por canal</h3><div class="desc">Participação no valor expedido, em R$</div><div id="o-valor"></div></div>
+    <div class="card"><h3>Remessa → NF</h3><div class="desc">Documentos por dia corrido</div><div id="o-dia"></div></div>
   </div>
+  <div class="card mt"><h3>SLA por canal</h3><div class="desc">Dias corridos, NF emitidas de ${d3(state.from)} a ${d3(state.to)}</div><div id="o-sla"></div></div>
   <div class="card mt"><h3>Canais, tipo e depósitos</h3><div class="desc">Cada canal com seus depósitos de produto acabado (PA) e peças</div><div id="o-tab"></div></div>
   ${validarCard(F)}`;
   kpiSparks(F); validarTable(F, box);
   dailyChart($('#o-day'), F, 'canal', CANAIS, colorCanal);
   const cs = byKey(F, 'canal');
   const open = (c) => { const v = Object.keys(CANAL_VIEW).find((k) => CANAL_VIEW[k] === c); if (v) goto(v); };
-  rankBars($('#o-canal'), cs, { color: colorCanal, onClick: open });
-  rankBars($('#o-valor'), [...cs].sort((a, b) => b.valor - a.valor), { color: colorCanal, value: 'valor', onClick: open });
+  const part = (id, k, f, opts) => donutChart($(id), cs.map((r) => ({ label: esc(r.name), color: colorCanal(r.name), value: r[k], display: f(r[k]), name: r.name })), { ...opts, onClick: (d) => open(d.name), tooltip: (d, p) => tt(d.label, [['', opts.nome, f(d.value)], ['', '% do total', fmtPct(p)]]) });
+  part('#o-canal', 'docs', fmtInt, { nome: 'Documentos', label: 'documentos' });
+  part('#o-valor', 'valor', brl, { nome: 'Valor', label: 'valor expedido', total: brl(S.valor).replace('R$ ', '') });
+  diaDonut($('#o-dia', box), S);
+  table($('#o-sla'), 'ov-sla', [{ key: 'name', label: 'Canal', html: (r) => (r.name ? canalDot(r.name) : '<b>Total</b>') }, ...slaCols], cs, { sortKey: 'docs', footer: { ...S, name: '' }, onRow: (r) => open(r.name) });
   table($('#o-tab'), 'ov-dep', [
     { key: 'canal', label: 'Canal', html: (r) => (r.canal ? canalDot(r.canal) : '<b>Total</b>') },
     { key: 'tipo', label: 'Tipo', html: (r) => blankIf(r, tipoDot(r.tipo)) },
@@ -582,8 +600,7 @@ function renderComite(box) {
   </div>
   ${validarCard(F)}`;
   wire(); kpiSparks(F); validarTable(F, box);
-  const D = dist(S.dRem, 3);
-  donutChart($('#m-dia'), D.map((v, i) => ({ label: i === 3 ? 'D+3 ou mais' : `D+${i}`, color: C_DIA[i], value: v })), { label: 'documentos', tooltip: (d, f) => tt(d.label, [['', 'Documentos', fmtInt(d.value)], ['', '% do total', fmtPct(f)]]) });
+  diaDonut($('#m-dia', box), S);
   const names = lojas ? [...ORIGENS, null] : byKey(F, 'centro').map((r) => r.name);
   const pal = ['var(--series-1)', 'var(--series-4)', 'var(--series-3)', 'var(--series-7)', 'var(--series-2)'];
   const parts = names.map((n, i) => ({ n: n ?? 'Outros centros', g: F.filter((r) => r[by] === n), color: n == null ? 'var(--neutral-fill)' : pal[i] || 'var(--neutral-fill)' })).filter((x) => x.g.length);
@@ -629,7 +646,7 @@ function renderCanal(box, F, canal) {
   </div>
   <div class="grid g2 mt">
     <div class="card"><h3>Centros</h3><div class="desc">Centro emissor da nota</div><div id="c-centro"></div></div>
-    <div class="card"><h3>Remessa → NF</h3><div class="desc">Dias corridos, % dos documentos</div><div class="chart-box" id="c-dist"></div></div>
+    <div class="card"><h3>Remessa → NF</h3><div class="desc">Documentos por dia corrido</div><div id="c-dist"></div></div>
   </div>
   ${canal === 'Lojas' ? '<div class="card mt"><h3>Canais 32 e 40</h3><div class="desc">Abertura dos dois códigos que formam Lojas</div><div id="c-cod"></div></div>' : ''}
   ${validarCard(F)}`;
@@ -642,9 +659,20 @@ function renderCanal(box, F, canal) {
   rankBars($('#c-carr', box), byKey(F, 'transp').slice(0, 10), { onClick: (v) => setFilterOnly('transp', v) });
   rankBars($('#c-uf', box), byKey(F, 'uf').slice(0, 10), { onClick: (v) => setFilterOnly('uf', v) });
   table($('#c-centro', box), 'cen-' + canal, [{ key: 'name', label: 'Centro' }, ...metricCols.slice(0, 3), metricCols[5]], byKey(F, 'centro'), { sortKey: 'docs' });
-  distChart($('#c-dist', box), [{ name: canal, values: S.dRem, color: colorCanal(canal) }]);
+  diaDonut($('#c-dist', box), S);
   if (canal === 'Lojas') table($('#c-cod', box), 'cod-lojas', [{ key: 'name', label: 'Canal', html: (r) => `<b>${esc(r.name)}</b>` }, ...metricCols], byKey(F, 'canalCod'), { sortKey: 'docs' });
 }
+
+/** Rosca D+0, D+1, D+2 e D+3 ou mais, da remessa à NF. */
+function diaDonut(el, S) {
+  donutChart(el, dist(S.dRem, 3).map((v, i) => ({ label: i === 3 ? 'D+3 ou mais' : `D+${i}`, color: C_DIA[i], value: v })), { label: 'documentos', tooltip: (d, f) => tt(d.label, [['', 'Documentos', fmtInt(d.value)], ['', '% do total', fmtPct(f)]]) });
+}
+const slaCols = [
+  { key: 'docs', label: 'Docs', num: true, fmt: fmtInt },
+  { key: 'pedAvg', label: 'Pedido → NF', num: true, fmt: dias }, { key: 'remAvg', label: 'Remessa → NF', num: true, bar: true, fmt: dias },
+  { key: 'remP90', label: 'P90 remessa → NF', num: true, fmt: dias, title: '90% dos documentos saem em até este prazo' },
+  { key: 'd0', label: 'D+0', num: true, fmt: (v) => fmtPct(v) }, { key: 'd1', label: 'Até D+1', num: true, fmt: (v) => fmtPct(v) }, { key: 'd2', label: 'Até D+2', num: true, fmt: (v) => fmtPct(v) },
+];
 
 /** Distribuição D+0 … D+7 ou mais, em % de cada grupo. */
 function distChart(box, groups, cap = 7) {
