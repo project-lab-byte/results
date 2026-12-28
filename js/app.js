@@ -918,7 +918,8 @@ $('#fPreset').addEventListener('change', (e) => { state.preset = e.target.value;
   state.preset = 'custom';
   state.from = fromIso($('#fFrom').value);
   state.to = fromIso($('#fTo').value);
-  if (state.to < state.from) [state.from, state.to] = [state.to, state.from];
+  // a data recém-digitada vale; a outra acompanha (trocar as duas de lugar incluía um dia a mais ao mudar de quinzena)
+  if (state.to < state.from) { if (id === 'fFrom') state.to = state.from; else state.from = state.to; }
   buildFilters(); saveFilters(); render();
 }));
 $('#fReset').addEventListener('click', () => {
